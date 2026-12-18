@@ -17,7 +17,7 @@ export interface ReceivableInvoice {
   creditNotes: number;
   balance: number;
   daysOverdue: number;
-  /** 'Factura' o 'Saldo anterior' (deuda traída del sistema anterior; id negativo). */
+  /** 'Factura', 'Conduce' o 'Saldo anterior' (deuda traída del sistema anterior; id negativo). */
   documentType: string;
 }
 

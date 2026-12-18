@@ -7,8 +7,9 @@
 .fp__month { display: flex; align-items: flex-end; gap: 6px; }
 .fp__month label { display: grid; gap: 5px; }
 .fp__month label span { margin: 0; color: #4d6a8a; font-size: 13px; font-weight: 700; }
-.fp__month input { height: 42px; padding: 0 10px; border: 1px solid #cedded; border-radius: 8px; font: 15px Arial, sans-serif; color: #193958; background: #fff; }
+.fp__month input, .fp__month select { height: 42px; min-width: 170px; padding: 0 10px; border: 1px solid #cedded; border-radius: 8px; font: 15px Arial, sans-serif; color: #193958; background: #fff; }
 .fp__month button { width: 42px; height: 42px; border: 1px solid #cbdaeb; border-radius: 8px; background: #fff; color: #24476f; font-size: 22px; cursor: pointer; }
+.fp__month .fp__month-today { width: auto; padding: 0 12px; font-size: 14px; font-weight: 700; }
 .fp__month button:disabled { opacity: .4; cursor: not-allowed; }
 .fp__error { margin: 0 0 14px; padding: 12px 16px; border-radius: 8px; color: #a42135; background: #fff0f1; }
 .fp__loading { color: #6b819d; }

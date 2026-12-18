@@ -7,7 +7,8 @@
     </div>
     <div class="fp__month">
       <button type="button" (click)="shiftMonth(-1)" aria-label="Mes anterior">‹</button>
-      <label><span>Período</span><input type="month" [(ngModel)]="month" (change)="load()"></label>
+      <label><span>Período</span><select [(ngModel)]="month" (ngModelChange)="load()" aria-label="Mes a consultar"><option *ngFor="let option of monthOptions" [value]="option.value">{{ option.label }}</option></select></label>
+      <button type="button" class="fp__month-today" *ngIf="!isCurrentMonth" (click)="goToCurrentMonth()">Mes actual</button>
       <button type="button" (click)="shiftMonth(1)" [disabled]="isCurrentMonth" aria-label="Mes siguiente">›</button>
     </div>
   </header>

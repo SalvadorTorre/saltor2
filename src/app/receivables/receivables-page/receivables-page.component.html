@@ -59,7 +59,7 @@
             <td><span class="cxc__pill" [class.cxc__pill--late]="c.maxDaysOverdue > 0">{{ overdueLabel(c.maxDaysOverdue) }}</span></td>
             <td class="n">{{ c.creditLimit ? money(c.creditLimit) : '—' }}<small *ngIf="c.overLimit" class="cxc__red">Excedido</small></td>
             <td class="a">
-              <button type="button" class="cxc__link" (click)="printStatement(c.clientId, c.name)">Estado de cuenta</button>
+              <button type="button" class="cxc__link" (click)="printStatement(c.clientId, c.name)" [disabled]="isBuildingStatement">Estado de cuenta</button>
               <button type="button" class="cxc__link cxc__link--primary" [disabled]="c.clientId == null" (click)="openPayment(c.clientId)">Cobrar</button>
             </td>
           </tr>
@@ -75,7 +75,7 @@
         <thead><tr><th>Factura</th><th>Cliente</th><th>Fecha</th><th>Vence</th><th class="n">Total</th><th class="n">Abonado</th><th class="n">Saldo</th><th>Atraso</th></tr></thead>
         <tbody>
           <tr *ngFor="let i of filteredInvoices">
-            <td><b>{{ i.invoiceNumber }}</b><small>{{ i.documentType === 'Saldo anterior' ? 'Saldo anterior' : i.ncf }}</small></td>
+            <td><b>{{ i.invoiceNumber }}</b><small>{{ i.documentType === 'Saldo anterior' ? 'Saldo anterior' : i.documentType === 'Conduce' ? 'Conduce' : i.ncf }}</small></td>
             <td>{{ i.clientName }}</td>
             <td>{{ date(i.date) }}</td>
             <td>{{ date(i.dueDate) }}</td>
@@ -168,5 +168,18 @@
         <button type="submit" class="cxc__btn" [disabled]="isSaving || !paymentTotal">{{ isSaving ? 'Guardando…' : 'Guardar cobro ' + money(paymentTotal) }}</button>
       </footer>
     </form>
+  </div>
+  <div class="cxc-pdf" *ngIf="statementPdfUrl" role="dialog" aria-modal="true" [attr.aria-label]="statementTitle" (click)="closeStatement()">
+    <div class="cxc-pdf__box" (click)="$event.stopPropagation()">
+      <header class="cxc-pdf__head">
+        <strong>{{ statementTitle }}</strong>
+        <div>
+          <button type="button" class="cxc__btn cxc__btn--ghost" (click)="printStatementPdf()">Imprimir</button>
+          <button type="button" class="cxc__btn cxc__btn--ghost" (click)="downloadStatement()">Descargar PDF</button>
+          <button type="button" class="cxc__btn" (click)="closeStatement()">Cerrar</button>
+        </div>
+      </header>
+      <iframe class="cxc-pdf__frame" [src]="statementPdfUrl" title="Estado de cuenta en PDF"></iframe>
+    </div>
   </div>
 </section>

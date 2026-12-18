@@ -52,6 +52,26 @@ export class FiscalPanelPageComponent implements OnInit {
     void this.load();
   }
 
+  /** Meses disponibles en el selector: el actual y los 36 anteriores (funciona en todos los navegadores). */
+  get monthOptions(): { value: string; label: string }[] {
+    const today = new Date();
+    const list: { value: string; label: string }[] = [];
+    for (let i = 0; i <= 36; i += 1) {
+      const date = new Date(today.getFullYear(), today.getMonth() - i, 1);
+      const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const name = MONTHS[date.getMonth()];
+      list.push({ value, label: `${name.charAt(0).toUpperCase()}${name.slice(1)} ${date.getFullYear()}` });
+    }
+    if (this.month && !list.some((option) => option.value === this.month)) list.push({ value: this.month, label: this.monthLabel });
+    return list;
+  }
+
+  goToCurrentMonth(): void {
+    const today = new Date();
+    this.month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    void this.load();
+  }
+
   get monthLabel(): string {
     const [y, m] = this.month.split('-').map(Number);
     return y && m ? `${MONTHS[m - 1]} ${y}` : '';

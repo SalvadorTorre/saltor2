@@ -49,6 +49,7 @@ export interface OtherPreferences {
   orderSlip: boolean;
   showDashboard: boolean;
   quoteDiscount: boolean;
+  billingReadOnly: boolean;
   useWindowsDefaultPrinter: boolean;
   printerName: string;
   billingMode: BillingMode;
@@ -145,6 +146,7 @@ export class SettingsOtherPageComponent implements OnInit, OnDestroy {
     orderSlip: false,
     showDashboard: true,
     quoteDiscount: false,
+    billingReadOnly: false,
     useWindowsDefaultPrinter: true,
     printerName: '',
     billingMode: 'Directo',
@@ -210,6 +212,10 @@ export class SettingsOtherPageComponent implements OnInit, OnDestroy {
       try { await this.companyPrintSettings.saveOrderSlip(!!this.preferences.orderSlip); }
       catch (error) { problems.push(error instanceof Error ? error.message : 'No se pudo guardar el volante de la orden de venta.'); this.preferences.orderSlip = this.originalPreferences.orderSlip; }
     }
+    if (!!this.preferences.billingReadOnly !== !!this.originalPreferences.billingReadOnly) {
+      try { await this.companyPrintSettings.saveBillingReadOnly(!!this.preferences.billingReadOnly); }
+      catch (error) { problems.push(error instanceof Error ? error.message : 'No se pudo guardar Facturación solo consulta.'); this.preferences.billingReadOnly = this.originalPreferences.billingReadOnly; }
+    }
     if (!!this.preferences.quoteDiscount !== !!this.originalPreferences.quoteDiscount) {
       try { await this.companyPrintSettings.saveQuoteDiscount(!!this.preferences.quoteDiscount); }
       catch (error) { problems.push(error instanceof Error ? error.message : 'No se pudo guardar el descuento en cotización.'); this.preferences.quoteDiscount = this.originalPreferences.quoteDiscount; }
@@ -272,6 +278,7 @@ export class SettingsOtherPageComponent implements OnInit, OnDestroy {
       orderSlip: this.preferences.orderSlip,
       showDashboard: this.preferences.showDashboard,
       quoteDiscount: this.preferences.quoteDiscount,
+      billingReadOnly: this.preferences.billingReadOnly,
       useWindowsDefaultPrinter: true,
       printerName: '',
       billingMode: this.preferences.billingMode,
@@ -420,6 +427,7 @@ export class SettingsOtherPageComponent implements OnInit, OnDestroy {
       this.preferences.orderSlip = await this.companyPrintSettings.getOrderSlip();
       this.preferences.showDashboard = await this.companyPrintSettings.getShowDashboard();
       this.preferences.quoteDiscount = await this.companyPrintSettings.getQuoteDiscount();
+      this.preferences.billingReadOnly = await this.companyPrintSettings.getBillingReadOnly();
       this.preferences.printFooterText = await this.companyPrintSettings.getFooterText();
       this.preferences.billingMode = await this.billingModeService.getMode();
       this.originalPreferences = { ...this.preferences };

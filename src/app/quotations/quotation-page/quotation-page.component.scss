@@ -117,3 +117,62 @@ h1, h2, p { margin: 0; }h1 { font-size: 23px; line-height: 1.2; letter-spacing: 
 /* Cotización anulada: fila en rojo y valor en 0 */
 tr.doc-annulled td { background: #fef2f2 !important; color: #b91c1c !important; }
 tr.doc-annulled td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
+
+/* Consulta de cotizaciones: igual que facturas / órdenes de venta.
+   Cliente en una sola línea (cortado con "..." y nombre completo al pasar el mouse),
+   columnas fijas y scroll horizontal solo si la pantalla es muy pequeña. */
+.table-shell { overflow-x: auto; }
+.quotation-consult-table { table-layout: fixed; min-width: 980px; }
+.quotation-consult-table th { background: #edf3f9; color: #35506e; font-size: 15px; white-space: nowrap; }
+.quotation-consult-table th, .quotation-consult-table td { padding: 10px 9px; }
+.quotation-consult-table td { font-size: 15px; white-space: nowrap; }
+.quotation-consult-table .col-folio { width: 112px; }
+.quotation-consult-table .col-invoice { width: 128px; }
+.quotation-consult-table .col-date { width: 112px; }
+.quotation-consult-table .col-customer { width: auto; }
+.quotation-consult-table .col-status { width: 112px; }
+.quotation-consult-table .col-amount { width: 135px; }
+.quotation-consult-table .col-actions { width: 180px; }
+.quotation-consult-table td.customer { overflow: hidden; text-overflow: ellipsis; }
+.quotation-consult-table .actions-column { width: auto; text-align: right; }
+.quotation-consult-table .row-actions { display: table-cell; text-align: right; }
+.quotation-consult-table .row-actions .action-button { display: inline-grid; margin-left: 4px; vertical-align: middle; }
+
+/* Ajuste: cliente más estrecho y más margen a la derecha de la pantalla */
+.quotation-page { padding-right: 24px; }
+.page-header { margin-right: -24px; padding-right: 24px; }
+.quotation-consult-table { min-width: 820px; }
+.quotation-consult-table .col-folio { width: 100px; }
+.quotation-consult-table .col-invoice { width: 115px; }
+.quotation-consult-table .col-date { width: 105px; }
+.quotation-consult-table .col-customer { width: 22%; }
+.quotation-consult-table .col-status { width: 100px; }
+.quotation-consult-table .col-amount { width: 120px; }
+.quotation-consult-table .col-actions { width: 175px; }
+@media (max-width: 900px) { .quotation-page { padding-right: 18px; } .page-header { margin-right: -18px; padding-right: 18px; } }
+@media (max-width: 560px) { .quotation-page { padding-right: 10px; } .page-header { margin-right: -10px; padding-right: 10px; } }
+
+/* ===== Consulta de cotizaciones con el mismo formato que la consulta de facturas ===== */
+.quotation-page { padding-left: 32px; padding-right: 32px; }
+.page-header { margin-left: -32px; margin-right: -32px; padding-left: 32px; padding-right: 32px; }
+.quotation-consult-panel { margin-top: 4px; overflow: hidden; }
+.quotation-consult-panel .supplier-table-count { font-size: 1rem; padding: 20px 24px 12px; }
+.quotation-consult-grid { overflow-x: auto; }
+.quotation-consult-grid .invoice-consultation-table__row {
+  gap: 18px;
+  grid-template-columns: 120px 110px 130px 110px minmax(170px, 1fr) 110px 150px 230px;
+  min-height: 62px;
+  min-width: 1150px;
+  padding: 12px 20px;
+}
+.quotation-consult-grid .invoice-consultation-table__row--head { font-size: .88rem; min-height: 50px; }
+.quotation-consult-grid .invoice-consultation-table__row--data { align-items: center; font-size: 1rem; }
+.quotation-consult-grid .invoice-consultation-table__row--data:hover { background: #f8fbff; }
+.quotation-consult-grid .quotation-consult-customer { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quotation-consult-actions { flex-wrap: nowrap; gap: 8px; }
+.quotation-consult-actions .invoice-consultation-view { width: 36px; height: 36px; border: 1px solid transparent; font: 800 11px inherit; }
+.quotation-consult-actions .invoice-consultation-view svg { width: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.quotation-consult-actions .invoice-consultation-view:disabled { cursor: not-allowed; filter: grayscale(.75); opacity: .45; }
+.invoice-consultation-table__row.doc-annulled { background: #fef2f2; color: #b91c1c; box-shadow: inset 4px 0 0 #dc2626; }
+@media (max-width: 900px) { .quotation-page { padding-left: 18px; padding-right: 18px; } .page-header { margin-left: -18px; margin-right: -18px; padding-left: 18px; padding-right: 18px; } }
+@media (max-width: 560px) { .quotation-page { padding-left: 10px; padding-right: 10px; } .page-header { margin-left: -10px; margin-right: -10px; padding-left: 10px; padding-right: 10px; } }

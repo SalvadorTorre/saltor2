@@ -20,7 +20,7 @@
   </div>
 
   <div *ngIf="!embedded" class="invoice-module-tabs" role="tablist" [attr.aria-label]="saleOrder ? 'Opciones de orden de venta' : 'Opciones de facturación'">
-    <button type="button" role="tab" [attr.aria-selected]="billingTab === 'create'" [class.invoice-module-tabs__button--active]="billingTab === 'create'" class="invoice-module-tabs__button" (click)="selectBillingTab('create')">{{ saleOrder ? 'Nueva orden de venta' : 'Nueva factura' }}</button>
+    <button *ngIf="saleOrder || !billingReadOnly" type="button" role="tab" [attr.aria-selected]="billingTab === 'create'" [class.invoice-module-tabs__button--active]="billingTab === 'create'" class="invoice-module-tabs__button" (click)="selectBillingTab('create')">{{ saleOrder ? 'Nueva orden de venta' : 'Nueva factura' }}</button>
     <button type="button" role="tab" [attr.aria-selected]="billingTab === 'consultation'" [class.invoice-module-tabs__button--active]="billingTab === 'consultation'" class="invoice-module-tabs__button" (click)="selectBillingTab('consultation')">{{ saleOrder ? 'Consulta de órdenes' : 'Consulta de facturas' }}</button>
   </div>
   <p class="invoice-feedback" *ngIf="invoiceMessage">{{ invoiceMessage }}</p>

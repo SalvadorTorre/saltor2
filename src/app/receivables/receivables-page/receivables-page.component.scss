@@ -113,3 +113,9 @@
   .cxc-modal__grid { grid-template-columns: 1fr; }
   .cxc-modal__actions > * { flex: 1 1 auto; }
 }
+
+.cxc-pdf { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .55); }
+.cxc-pdf__box { display: flex; flex-direction: column; width: min(1000px, 100%); height: min(92vh, 1200px); background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.cxc-pdf__head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid #dfe7f1; }
+.cxc-pdf__head div { display: flex; gap: 8px; }
+.cxc-pdf__frame { flex: 1; width: 100%; border: 0; background: #525659; }

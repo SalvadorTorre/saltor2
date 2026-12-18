@@ -400,11 +400,11 @@ export class Rep607Service {
         dgii_updated_at: new Date().toISOString()
       })
       .eq('id', invoiceId)
-      .eq('estado_dgii', 'Rechazado')
+      .in('estado_dgii', ['Rechazado', 'Error'])
       .select('id')
       .maybeSingle();
 
     if (error) throw error;
-    if (!data) throw new Error('Solo se puede eliminar el e-CF de una factura rechazada.');
+    if (!data) throw new Error('Solo se puede eliminar el e-CF de una factura rechazada o con error.');
   }
 }

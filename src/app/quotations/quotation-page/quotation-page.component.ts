@@ -526,6 +526,138 @@ export class QuotationPageComponent implements OnInit {
       this.message = error instanceof Error ? error.message : 'No se pudo preparar la impresión de la cotización.';
     }
   }
-  async pdf(item: Quotation) { const q = await this.quotations.get(item.id); if (!q) return; const { jsPDF } = await import('jspdf'); const doc = new jsPDF({ unit: 'mm', format: 'letter' }); let y = 18; const write = (text: string, bold = false) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); const lines = doc.splitTextToSize(text, 170); doc.text(lines, 20, y); y += lines.length * 6 + 3; }; write(`COTIZACIÓN ${q.number}`, true); write(`Fecha: ${q.date}    Válida hasta: ${q.validUntil || 'N/D'}`); write(`Cliente: ${q.customer}`); q.lines.forEach((l) => write(`${l.quantity} x ${l.description} - ${l.total.toFixed(2)}`)); write(`TOTAL: ${q.total.toFixed(2)}`, true); doc.save(`cotizacion-${q.number}.pdf`); }
+  /** PDF en papel carta con todos los datos de la cotización: empresa, cliente, detalle, totales y notas. */
+  async pdf(item: Quotation) {
+    let q: Quotation | null;
+    try { q = await this.quotations.get(item.id); } catch (error) { this.message = error instanceof Error ? error.message : 'No se pudo cargar la cotización.'; return; }
+    if (!q) { this.message = 'No se encontró la cotización seleccionada.'; return; }
+    const session = await this.auth.restoreSession();
+    const seller = session?.fullName ?? this.data.userName ?? '';
+    let company = this.data.companies.find((entry) => entry.id === session?.companyId) ?? null;
+    try { company = (await this.companiesService.getCompanies()).find((entry) => entry.id === session?.companyId) ?? company; } catch { /* se usa la empresa en memoria */ }
+    const companyName = [company?.legalName, company?.tradeName, session?.companyName, this.data.companyName, 'SALTOR SYSTEM'].map((value) => String(value ?? '').trim()).find(Boolean) as string;
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+    const pageW = doc.internal.pageSize.getWidth(); const pageH = doc.internal.pageSize.getHeight();
+    const left = 14; const right = pageW - 14; const width = right - left;
+    const money = (value: number) => Number(value || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dmy = (value: string) => { const m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : (value || 'N/D'); };
+    const lineItbis = (line: { total: number; itbis: number }) => Number(line.itbis) > 0 ? line.total - line.total / (1 + Number(line.itbis) / 100) : 0;
+    const hasDiscount = q.lines.some((line) => Number(line.discountAmount || 0) > 0 || Number(line.discountPercent || 0) > 0);
+    const discountTotal = q.lines.reduce((sum, line) => sum + Number(line.discountAmount || 0), 0);
+    const ink: [number, number, number] = [17, 24, 39]; const muted: [number, number, number] = [90, 100, 115]; const accent: [number, number, number] = [21, 82, 106]; const rule: [number, number, number] = [205, 213, 223];
+    const text = (value: string, x: number, y: number, opts: { size?: number; bold?: boolean; color?: [number, number, number]; align?: 'left' | 'right' | 'center'; maxWidth?: number } = {}) => {
+      doc.setFont('helvetica', opts.bold ? 'bold' : 'normal'); doc.setFontSize(opts.size ?? 9); doc.setTextColor(...(opts.color ?? ink));
+      const content = opts.maxWidth ? doc.splitTextToSize(value, opts.maxWidth) : value;
+      doc.text(content, x, y, { align: opts.align ?? 'left' });
+      return Array.isArray(content) ? content.length : 1;
+    };
+
+    // Logo (si se puede cargar).
+    let logo: string | null = null;
+    if (company?.logoUrl) {
+      try {
+        const blob = await (await fetch(company.logoUrl)).blob();
+        logo = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(blob); });
+      } catch { logo = null; }
+    }
+
+    // Encabezado: empresa a la izquierda, título y datos de la cotización a la derecha.
+    let y = 16; let textX = left;
+    if (logo) {
+      try { const props = doc.getImageProperties(logo); const h = 18; const w = Math.min(40, (props.width / props.height) * h); doc.addImage(logo, left, y - 4, w, h); textX = left + w + 4; } catch { textX = left; }
+    }
+    text(companyName, textX, y + 1, { size: 13, bold: true, maxWidth: 100 });
+    const companyLines = [company?.rnc ? `RNC: ${company.rnc}` : '', company?.address || '', [company?.phone ? `Tel.: ${company.phone}` : '', company?.email || ''].filter(Boolean).join('   ')].filter(Boolean);
+    let cy = y + 6; companyLines.forEach((line) => { cy += 4.3 * text(line, textX, cy, { size: 8.5, color: muted, maxWidth: 100 }); });
+    text('COTIZACIÓN', right, y + 1, { size: 18, bold: true, color: accent, align: 'right' });
+    const info: [string, string][] = [['No.', q.number], ['Fecha', dmy(q.date)], ['Válida hasta', q.validUntil ? dmy(q.validUntil) : 'N/D'], ['Vendedor', seller || 'N/D'], ['Estado', q.status || 'N/D']];
+    let iy = y + 8; info.forEach(([label, value]) => { text(`${label}:`, right - 52, iy, { size: 8.5, color: muted }); text(value, right, iy, { size: 8.5, bold: label === 'No.', align: 'right' }); iy += 4.6; });
+    y = Math.max(cy, iy) + 3;
+    doc.setDrawColor(...accent); doc.setLineWidth(0.6); doc.line(left, y, right, y); y += 6;
+
+    // Datos del cliente.
+    const clientRows: [string, string][] = [['Cliente', q.customer || 'CLIENTE CONTADO'], ['RNC / Cédula', q.rnc || 'N/D'], ['Teléfono', q.phone || 'N/D'], ['Correo', q.email || 'N/D'], ['Dirección', q.address || 'N/D']];
+    text('DATOS DEL CLIENTE', left, y, { size: 9, bold: true, color: accent }); y += 2;
+    const boxTop = y; y += 5;
+    const half = width / 2;
+    const placeClient = (label: string, value: string, x: number, yy: number, w: number) => { text(label, x, yy, { size: 7.5, color: muted }); return text(value, x, yy + 4, { size: 9, bold: label === 'Cliente', maxWidth: w }); };
+    const n1 = placeClient(clientRows[0][0], clientRows[0][1], left + 3, y, half - 6); placeClient(clientRows[1][0], clientRows[1][1], left + half + 3, y, half - 6);
+    y += 5 + 4 * n1 + 2;
+    placeClient(clientRows[2][0], clientRows[2][1], left + 3, y, half - 6); placeClient(clientRows[3][0], clientRows[3][1], left + half + 3, y, half - 6);
+    y += 10;
+    const n5 = placeClient(clientRows[4][0], clientRows[4][1], left + 3, y, width - 6);
+    y += 5 + 4 * n5;
+    doc.setDrawColor(...rule); doc.setLineWidth(0.3); doc.roundedRect(left, boxTop, width, y - boxTop, 1.5, 1.5); y += 7;
+
+    // Detalle de productos.
+    type Col = { title: string; w: number; align: 'left' | 'right' };
+    const cols: Col[] = hasDiscount
+      ? [{ title: 'Código', w: 22, align: 'left' }, { title: 'Descripción', w: 66, align: 'left' }, { title: 'Cant.', w: 15, align: 'right' }, { title: 'Precio', w: 22, align: 'right' }, { title: 'Desc. %', w: 15, align: 'right' }, { title: 'ITBIS', w: 20, align: 'right' }, { title: 'Total', w: 28, align: 'right' }]
+      : [{ title: 'Código', w: 24, align: 'left' }, { title: 'Descripción', w: 78, align: 'left' }, { title: 'Cant.', w: 16, align: 'right' }, { title: 'Precio', w: 24, align: 'right' }, { title: 'ITBIS', w: 20, align: 'right' }, { title: 'Total', w: 26, align: 'right' }];
+    const scale = width / cols.reduce((sum, col) => sum + col.w, 0); cols.forEach((col) => col.w *= scale);
+    const drawHeader = () => {
+      doc.setFillColor(...accent); doc.rect(left, y - 4.5, width, 7, 'F');
+      let x = left; cols.forEach((col) => { text(col.title, col.align === 'right' ? x + col.w - 2 : x + 2, y, { size: 8.5, bold: true, color: [255, 255, 255], align: col.align }); x += col.w; });
+      y += 6;
+    };
+    const footerSpace = 18;
+    drawHeader();
+    q.lines.forEach((line, index) => {
+      const unitPrice = line.quantity ? line.total / line.quantity : line.price;
+      const values = hasDiscount
+        ? [line.code || '', line.description, money(line.quantity), money(unitPrice), Number(line.discountPercent || 0) ? `${money(Number(line.discountPercent))}%` : '', money(lineItbis(line)), money(line.total)]
+        : [line.code || '', line.description, money(line.quantity), money(unitPrice), money(lineItbis(line)), money(line.total)];
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+      const descLines = doc.splitTextToSize(line.description || '', cols[1].w - 4) as string[];
+      const rowH = Math.max(1, descLines.length) * 4 + 2.5;
+      if (y + rowH > pageH - footerSpace) { doc.addPage(); y = 18; drawHeader(); }
+      if (index % 2 === 1) { doc.setFillColor(244, 247, 251); doc.rect(left, y - 4, width, rowH, 'F'); }
+      let x = left;
+      cols.forEach((col, ci) => {
+        if (ci === 1) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...ink); doc.text(descLines, x + 2, y); }
+        else text(values[ci], col.align === 'right' ? x + col.w - 2 : x + 2, y, { size: 8.5, align: col.align });
+        x += col.w;
+      });
+      y += rowH;
+    });
+    doc.setDrawColor(...rule); doc.line(left, y - 2.5, right, y - 2.5);
+
+    // Totales y notas.
+    const totals: [string, string, boolean][] = [['Subtotal', money(q.subtotal), false], ...(discountTotal > 0 ? [['Descuento', `-${money(discountTotal)}`, false] as [string, string, boolean]] : []), ['ITBIS', money(q.itbis), false], ['TOTAL RD$', money(q.total), true]];
+    const notes = q.notes?.trim() || 'Estos precios están sujetos a cambio sin previo aviso.';
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    const noteLines = doc.splitTextToSize(notes, width - 80) as string[];
+    const blockH = Math.max(totals.length * 6 + 4, noteLines.length * 4 + 10);
+    if (y + blockH + 30 > pageH - footerSpace) { doc.addPage(); y = 18; }
+    y += 4;
+    const totalsTop = y;
+    totals.forEach(([label, value, strong]) => {
+      if (strong) { doc.setFillColor(...accent); doc.rect(right - 70, y - 4.5, 70, 7, 'F'); }
+      text(label, right - 67, y, { size: strong ? 10 : 9, bold: strong, color: strong ? [255, 255, 255] : muted });
+      text(value, right - 3, y, { size: strong ? 10 : 9, bold: true, color: strong ? [255, 255, 255] : ink, align: 'right' });
+      y += strong ? 8 : 6;
+    });
+    text('NOTAS Y CONDICIONES', left, totalsTop, { size: 8.5, bold: true, color: accent });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...ink); doc.text(noteLines, left, totalsTop + 5);
+    y = Math.max(y, totalsTop + 5 + noteLines.length * 4) + 22;
+
+    // Firmas.
+    if (y > pageH - footerSpace) { doc.addPage(); y = 40; }
+    doc.setDrawColor(...ink); doc.setLineWidth(0.3);
+    doc.line(left + 5, y, left + 75, y); doc.line(right - 75, y, right - 5, y);
+    text('Preparado por', left + 40, y + 4.5, { size: 8.5, color: muted, align: 'center' });
+    text('Aceptado por el cliente', right - 40, y + 4.5, { size: 8.5, color: muted, align: 'center' });
+
+    // Pie de página en todas las páginas.
+    const pages = doc.getNumberOfPages();
+    for (let page = 1; page <= pages; page += 1) {
+      doc.setPage(page);
+      doc.setDrawColor(...rule); doc.setLineWidth(0.3); doc.line(left, pageH - 12, right, pageH - 12);
+      text(`${companyName} · Cotización ${q.number}`, left, pageH - 7.5, { size: 7.5, color: muted });
+      text(`Página ${page} de ${pages}`, right, pageH - 7.5, { size: 7.5, color: muted, align: 'right' });
+    }
+    doc.save(`cotizacion-${q.number}.pdf`);
+  }
   private e(value: string) { return String(value || '').replace(/[&<>'\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c] || c)); }
 }

@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import Swal from 'sweetalert2';
 
@@ -40,7 +41,7 @@ const CREDIT_PAYMENT_CODE = 4;
   templateUrl: './receivables-page.component.html',
   styleUrls: ['./receivables-page.component.scss']
 })
-export class ReceivablesPageComponent implements OnInit {
+export class ReceivablesPageComponent implements OnInit, OnDestroy {
   tab: Tab = 'clientes';
   invoices: ReceivableInvoice[] = [];
   clients: ReceivableClient[] = [];
@@ -69,8 +70,11 @@ export class ReceivablesPageComponent implements OnInit {
   constructor(
     private readonly receivables: ReceivablesService,
     private readonly paymentMethodsService: PaymentMethodsService,
-    private readonly supabase: SupabaseService
+    private readonly supabase: SupabaseService,
+    private readonly sanitizer: DomSanitizer
   ) {}
+
+  ngOnDestroy(): void { this.closeStatement(); }
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -328,7 +332,7 @@ export class ReceivablesPageComponent implements OnInit {
       const client = this.clients.find((c) => c.id === clientId);
 
       const movements: Omit<StatementLine, 'balance'>[] = [
-        ...invoices.map((i) => ({ date: i.date, type: i.documentType === 'Saldo anterior' ? 'Saldo anterior' : 'Factura', document: i.invoiceNumber, detail: i.documentType === 'Saldo anterior' ? 'Deuda traída del sistema anterior' : `Vence ${this.date(i.dueDate)}${i.ncf ? ' · NCF ' + i.ncf : ''}`, charge: i.total, credit: 0 })),
+        ...invoices.map((i) => ({ date: i.date, type: i.documentType === 'Saldo anterior' || i.documentType === 'Conduce' ? i.documentType : 'Factura', document: i.invoiceNumber, detail: i.documentType === 'Saldo anterior' ? 'Deuda traída del sistema anterior' : `Vence ${this.date(i.dueDate)}${i.ncf ? ' · NCF ' + i.ncf : ''}`, charge: i.total, credit: 0 })),
         ...receipts.filter((r) => r.status === 'Activo').map((r) => ({ date: r.date, type: 'Recibo', document: r.number, detail: `${this.methodName(r.paymentCode)} · ${r.applications.map((a) => a.invoiceNumber).join(', ')}`, charge: 0, credit: r.total })),
         ...creditNotes.map((n) => ({ date: n.date, type: 'Nota de crédito', document: n.number, detail: `Factura ${invoices.find((i) => i.id === n.invoiceId)?.invoiceNumber ?? ''}`, charge: 0, credit: n.total }))
       ].sort((a, b) => a.date.localeCompare(b.date) || (a.charge ? -1 : 1));
@@ -344,22 +348,135 @@ export class ReceivablesPageComponent implements OnInit {
         ['Más de 90', open.filter((i) => i.daysOverdue > 90)]
       ] as const;
 
-      const body = `
-        ${this.printHeader('ESTADO DE CUENTA', `Al ${this.date(this.today())}`)}
-        <table class="meta">
-          <tr><th>Cliente</th><td>${this.esc(client?.name ?? clientName)}</td><th>Documento</th><td>${this.esc(client?.document ?? '')}</td></tr>
-          <tr><th>Teléfono</th><td>${this.esc(client?.phone ?? '')}</td><th>Límite de crédito</th><td>${client?.creditLimit ? this.printMoney(client.creditLimit) : 'Sin límite'}</td></tr>
-          <tr><th>Días de crédito</th><td>${client?.creditDays ?? 30}</td><th>Saldo actual</th><td><b>${this.printMoney(this.sum(open.map((i) => i.balance)))}</b></td></tr>
-        </table>
-        <table class="lines"><thead><tr><th>Fecha</th><th>Tipo</th><th>Documento</th><th>Detalle</th><th class="n">Cargo</th><th class="n">Abono</th><th class="n">Saldo</th></tr></thead>
-          <tbody>${lines.map((l) => `<tr><td>${this.date(l.date)}</td><td>${l.type}</td><td>${this.esc(l.document)}</td><td>${this.esc(l.detail)}</td><td class="n">${l.charge ? this.printMoney(l.charge) : ''}</td><td class="n">${l.credit ? this.printMoney(l.credit) : ''}</td><td class="n">${this.printMoney(l.balance)}</td></tr>`).join('') || '<tr><td colspan="7">Sin movimientos a crédito.</td></tr>'}</tbody></table>
-        <h3>Antigüedad del saldo</h3>
-        <table class="lines aging"><thead><tr>${buckets.map(([label]) => `<th class="n">${label}</th>`).join('')}<th class="n">Total</th></tr></thead>
-          <tbody><tr>${buckets.map(([, list]) => `<td class="n">${this.printMoney(this.sum(list.map((i) => i.balance)))}</td>`).join('')}<td class="n"><b>${this.printMoney(this.sum(open.map((i) => i.balance)))}</b></td></tr></tbody></table>`;
-      this.openPrint(`Estado de cuenta ${client?.name ?? clientName}`, body);
+      if (this.isBuildingStatement) return;
+      this.isBuildingStatement = true;
+      const name = client?.name ?? clientName;
+      const blob = await this.buildStatementPdf({
+        clientName: name, document: client?.document ?? '', phone: client?.phone ?? '', creditLimit: client?.creditLimit ?? 0, creditDays: client?.creditDays ?? 30,
+        balance: this.sum(open.map((i) => i.balance)), lines,
+        buckets: buckets.map(([label, list]) => [label, this.sum(list.map((i) => i.balance))] as [string, number])
+      });
+      this.closeStatement();
+      this.statementBlobUrl = URL.createObjectURL(blob);
+      this.statementFileName = `estado-cuenta-${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'cliente'}.pdf`;
+      this.statementTitle = `Estado de cuenta · ${name}`;
+      this.statementPdfUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.statementBlobUrl);
     } catch (error) {
       void Swal.fire({ icon: 'error', title: 'No se pudo generar el estado de cuenta', text: this.messageFrom(error, 'Intente de nuevo.') });
+    } finally {
+      this.isBuildingStatement = false;
     }
+  }
+
+  // ---- Estado de cuenta en PDF, visualizado en pantalla ----------------------
+  statementPdfUrl: SafeResourceUrl | null = null;
+  statementTitle = '';
+  isBuildingStatement = false;
+  private statementBlobUrl = '';
+  private statementFileName = '';
+
+  closeStatement(): void {
+    if (this.statementBlobUrl) URL.revokeObjectURL(this.statementBlobUrl);
+    this.statementBlobUrl = ''; this.statementPdfUrl = null; this.statementTitle = '';
+  }
+
+  downloadStatement(): void {
+    if (!this.statementBlobUrl) return;
+    const link = document.createElement('a'); link.href = this.statementBlobUrl; link.download = this.statementFileName;
+    document.body.appendChild(link); link.click(); link.remove();
+  }
+
+  printStatementPdf(): void {
+    const frame = document.querySelector('.cxc-pdf__frame') as HTMLIFrameElement | null;
+    try { frame?.contentWindow?.focus(); frame?.contentWindow?.print(); } catch { window.open(this.statementBlobUrl, '_blank'); }
+  }
+
+  private async buildStatementPdf(data: {
+    clientName: string; document: string; phone: string; creditLimit: number; creditDays: number; balance: number;
+    lines: StatementLine[]; buckets: [string, number][];
+  }): Promise<Blob> {
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+    const pageW = doc.internal.pageSize.getWidth(); const pageH = doc.internal.pageSize.getHeight();
+    const left = 14; const right = pageW - 14; const width = right - left;
+    const ink: [number, number, number] = [17, 24, 39]; const muted: [number, number, number] = [90, 100, 115]; const accent: [number, number, number] = [15, 76, 129]; const rule: [number, number, number] = [205, 213, 223];
+    const t = (value: string, x: number, y: number, o: { size?: number; bold?: boolean; color?: [number, number, number]; align?: 'left' | 'right' | 'center'; maxWidth?: number } = {}) => {
+      doc.setFont('helvetica', o.bold ? 'bold' : 'normal'); doc.setFontSize(o.size ?? 9); doc.setTextColor(...(o.color ?? ink));
+      const content = o.maxWidth ? doc.splitTextToSize(value, o.maxWidth) : value;
+      doc.text(content, x, y, { align: o.align ?? 'left' });
+      return Array.isArray(content) ? content.length : 1;
+    };
+    const m = (value: number) => this.printMoney(value);
+
+    // Encabezado
+    let y = 18;
+    const nameLines = t(this.company.name || 'Empresa', left, y, { size: 13, bold: true, maxWidth: 120 });
+    let cy = y + 5 * nameLines;
+    [this.company.rnc ? `RNC: ${this.company.rnc}` : '', this.company.address, this.company.phone ? `Tel.: ${this.company.phone}` : ''].filter(Boolean)
+      .forEach((line) => { cy += 4.3 * t(line, left, cy, { size: 8.5, color: muted, maxWidth: 120 }); });
+    t('ESTADO DE CUENTA', right, y, { size: 16, bold: true, color: accent, align: 'right' });
+    t(`Al ${this.date(this.today())}`, right, y + 6, { size: 9, color: muted, align: 'right' });
+    y = Math.max(cy, y + 10) + 2;
+    doc.setDrawColor(...accent); doc.setLineWidth(0.6); doc.line(left, y, right, y); y += 7;
+
+    // Datos del cliente
+    const half = width / 2;
+    const field = (label: string, value: string, x: number, yy: number, w: number, bold = false) => { t(label, x, yy, { size: 7.5, color: muted }); return t(value, x, yy + 4, { size: 9.5, bold, maxWidth: w }); };
+    const top = y - 4;
+    const n = field('Cliente', data.clientName, left + 3, y, half - 6, true); field('RNC / Cédula', data.document || 'N/D', left + half + 3, y, half - 6);
+    y += 5 + 4.5 * n + 2;
+    field('Teléfono', data.phone || 'N/D', left + 3, y, half / 2 - 4); field('Días de crédito', String(data.creditDays), left + half / 2 + 3, y, half / 2 - 4);
+    field('Límite de crédito', data.creditLimit ? m(data.creditLimit) : 'Sin límite', left + half + 3, y, half / 2 - 4);
+    t('Saldo actual', left + half + half / 2 + 3, y, { size: 7.5, color: muted }); t(`RD$ ${m(data.balance)}`, left + half + half / 2 + 3, y + 4.5, { size: 11, bold: true, color: data.balance > 0 ? [180, 35, 24] : ink });
+    y += 11;
+    doc.setDrawColor(...rule); doc.setLineWidth(0.3); doc.roundedRect(left, top, width, y - top, 1.5, 1.5); y += 13;
+
+    // Movimientos
+    const cols = [{ title: 'Fecha', w: 19, a: 'left' }, { title: 'Tipo', w: 21, a: 'left' }, { title: 'Documento', w: 24, a: 'left' }, { title: 'Detalle', w: 68, a: 'left' }, { title: 'Cargo', w: 22, a: 'right' }, { title: 'Abono', w: 22, a: 'right' }, { title: 'Saldo', w: 24, a: 'right' }] as { title: string; w: number; a: 'left' | 'right' }[];
+    const scale = width / cols.reduce((s, c) => s + c.w, 0); cols.forEach((c) => c.w *= scale);
+    const header = () => {
+      doc.setFillColor(...accent); doc.rect(left, y - 4.5, width, 7, 'F');
+      let x = left; cols.forEach((c) => { t(c.title, c.a === 'right' ? x + c.w - 2 : x + 2, y, { size: 8.5, bold: true, color: [255, 255, 255], align: c.a }); x += c.w; }); y += 6;
+    };
+    t('MOVIMIENTOS', left, y - 6, { size: 9, bold: true, color: accent });
+    header();
+    if (!data.lines.length) { t('Sin movimientos a crédito.', left + 2, y, { size: 9, color: muted }); y += 7; }
+    data.lines.forEach((l, i) => {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+      const detail = doc.splitTextToSize(l.detail || '', cols[3].w - 4) as string[];
+      const h = Math.max(1, detail.length) * 4 + 2.5;
+      if (y + h > pageH - 20) { doc.addPage(); y = 18; header(); }
+      if (i % 2 === 1) { doc.setFillColor(244, 247, 251); doc.rect(left, y - 4, width, h, 'F'); }
+      const vals = [this.date(l.date), l.type, l.document, '', l.charge ? m(l.charge) : '', l.credit ? m(l.credit) : '', m(l.balance)];
+      let x = left;
+      cols.forEach((c, ci) => {
+        if (ci === 3) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...ink); doc.text(detail, x + 2, y); }
+        else t(vals[ci], c.a === 'right' ? x + c.w - 2 : x + 2, y, { size: 8.5, bold: ci === 6, align: c.a });
+        x += c.w;
+      });
+      y += h;
+    });
+    doc.setDrawColor(...rule); doc.line(left, y - 2.5, right, y - 2.5);
+
+    // Antigüedad del saldo
+    if (y + 30 > pageH - 20) { doc.addPage(); y = 18; }
+    y += 8; t('ANTIGÜEDAD DEL SALDO', left, y, { size: 9, bold: true, color: accent }); y += 3;
+    const buckets = [...data.buckets, ['Total', data.balance] as [string, number]];
+    const bw = width / buckets.length;
+    buckets.forEach(([label, value], i) => {
+      const x = left + i * bw; const total = i === buckets.length - 1;
+      doc.setFillColor(...(total ? accent : [238, 244, 251] as [number, number, number])); doc.rect(x + 0.5, y, bw - 1, 16, 'F');
+      t(label, x + bw / 2, y + 6, { size: 8, color: total ? [255, 255, 255] : muted, align: 'center' });
+      t(m(value), x + bw / 2, y + 12, { size: 10, bold: true, color: total ? [255, 255, 255] : ink, align: 'center' });
+    });
+
+    const pages = doc.getNumberOfPages();
+    for (let p = 1; p <= pages; p += 1) {
+      doc.setPage(p); doc.setDrawColor(...rule); doc.setLineWidth(0.3); doc.line(left, pageH - 12, right, pageH - 12);
+      t(`${this.company.name || ''} · Estado de cuenta de ${data.clientName}`, left, pageH - 7.5, { size: 7.5, color: muted, maxWidth: width - 30 });
+      t(`Página ${p} de ${pages}`, right, pageH - 7.5, { size: 7.5, color: muted, align: 'right' });
+    }
+    return doc.output('blob');
   }
 
   // -------------------------------------------------------------------------

@@ -84,6 +84,7 @@ export class CompanyPrintSettingsService {
   private cachedOrderSlip: boolean | null = null;
   private cachedShowDashboard: boolean | null = null;
   private cachedQuoteDiscount: boolean | null = null;
+  private cachedBillingReadOnly: boolean | null = null;
   private cachedFooter: string | null = null;
   /** Empresa de los valores guardados: al cambiar de empresa se vuelven a leer (papel, copias, volante). */
   private cachedCompanyId = 0;
@@ -97,6 +98,7 @@ export class CompanyPrintSettingsService {
     this.cachedOrderSlip = null;
     this.cachedShowDashboard = null;
     this.cachedQuoteDiscount = null;
+    this.cachedBillingReadOnly = null;
     this.cachedFooter = null;
   }
 
@@ -141,6 +143,27 @@ export class CompanyPrintSettingsService {
     if (error) throw error;
     if (!data?.length) throw new Error('No se guardó el volante de la orden de venta: solo un administrador de la empresa puede cambiarlo.');
     this.cachedOrderSlip = !!enabled;
+  }
+
+  /** Facturación solo de consulta: no se crean facturas directas (se crean desde Caja → Facturar órdenes). */
+  async getBillingReadOnly(): Promise<boolean> {
+    this.resetCacheIfCompanyChanged();
+    if (this.cachedBillingReadOnly !== null) return this.cachedBillingReadOnly;
+    const companyId = this.companyId();
+    if (!companyId) return false;
+    const { data, error } = await this.supabase.client.from('empresas').select('facturacion_solo_consulta').eq('id', companyId).maybeSingle();
+    if (error) return false;
+    this.cachedBillingReadOnly = !!(data as { facturacion_solo_consulta?: boolean } | null)?.facturacion_solo_consulta;
+    return this.cachedBillingReadOnly;
+  }
+
+  async saveBillingReadOnly(enabled: boolean): Promise<void> {
+    const companyId = this.companyId();
+    if (!companyId) throw new Error('No se identificó la empresa activa.');
+    const { data, error } = await this.supabase.client.from('empresas').update({ facturacion_solo_consulta: !!enabled }).eq('id', companyId).select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('No se guardó Facturación solo consulta: solo un administrador de la empresa puede cambiarlo.');
+    this.cachedBillingReadOnly = !!enabled;
   }
 
   /** Cotización con columna de descuento por línea (activo en Bella Real). */

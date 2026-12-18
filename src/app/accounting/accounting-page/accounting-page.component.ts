@@ -1096,7 +1096,7 @@ export class AccountingPageComponent implements OnInit {
   }
 
   canSendPending(invoice: PendingInvoice): boolean {
-    return !['Aceptado', 'Aceptado condicional', 'Firmada', 'Preparando envío', 'En cola', 'Enviando DGII', 'En proceso DGII', 'Envío por confirmar'].includes(invoice.status);
+    return !['Aceptado', 'Aceptado condicional', 'Firmada', 'Preparando envío', 'En cola', 'Enviando DGII', 'En proceso DGII'].includes(invoice.status);
   }
 
   sendPendingInvoice(invoice: PendingInvoice): void {
@@ -1168,9 +1168,11 @@ export class AccountingPageComponent implements OnInit {
       this.dgiiSendTarget = null;
     }
   }
-  canResend(invoice: Rep607Invoice): boolean { return !['Aceptado', 'Aceptado condicional', 'Firmada', 'Preparando envío', 'En cola', 'Enviando DGII', 'En proceso DGII', 'Envío por confirmar'].includes(invoice.status); }
+  canResend(invoice: Rep607Invoice): boolean { return !['Aceptado', 'Aceptado condicional', 'Firmada', 'Preparando envío', 'En cola', 'Enviando DGII', 'En proceso DGII'].includes(invoice.status); }
   isAcceptedStatus(status: string): boolean { return status === 'Aceptado'; }
   isRejectedStatus(status: string): boolean { return status === 'Rechazado'; }
+  /** Rechazada o con error: se puede eliminar el e-CF para enviarla con un e-NCF nuevo. */
+  canResetEcf(status: string): boolean { return status === 'Rechazado' || status === 'Error'; }
 
   openQr(invoice: Rep607Invoice): void {
     if (!invoice.qrLink) return;
@@ -1205,7 +1207,7 @@ export class AccountingPageComponent implements OnInit {
   }
 
   async resetRep607InvoiceEcf(invoice: Rep607Invoice): Promise<void> {
-    if (!this.isRejectedStatus(invoice.status) || this.isResending) return;
+    if (!this.canResetEcf(invoice.status) || this.isResending) return;
     if (!(await this.confirmBox('Eliminar e-CF de la factura', `¿Deseas eliminar el e-CF de la factura <b>${invoice.number}</b> para generar uno nuevo?`, 'Sí, eliminar', true))) return;
 
     this.isResending = true;

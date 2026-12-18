@@ -65,6 +65,8 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
   proformaEnabled = false;
   private readonly destroyRef = inject(DestroyRef);
   billingTab: 'create' | 'consultation' = 'create';
+  /** Empresa con Facturación solo de consulta (Configuración → Otros): no se crean ni editan facturas aquí. */
+  billingReadOnly = false;
   ncfTypes: string[] = [];
   paymentMethods: PaymentMethod[] = [];
   paymentMethodCode = 1;
@@ -328,13 +330,20 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
       if (event.kind !== 'FACTURA' || this.savedInvoice?.id !== event.documentId) return;
       this.applyOperationResult(event.result);
     });
-    void this.loadProducts();
+    const catalogs = Promise.all([this.loadProducts(), this.loadRncRecords(), this.loadClients()]);
     void this.loadNcfTypes();
-    void this.loadRncRecords();
-    void this.loadClients();
     void this.loadPaymentMethods();
+    // La cotización se restaura antes de que terminen de cargar clientes, productos y RNC:
+    // al terminar, se vuelve a enlazar el cliente, el RNC y los productos.
+    void catalogs.then(() => this.resolveQuotationDraftLinks()).catch(() => undefined);
     void this.billingModeService.getMode().then((mode) => this.billingMode = mode);
     void this.printSettings.getOrderSlip().then((enabled) => this.orderSlipMode = enabled);
+    if (!this.saleOrder && !this.embedded) {
+      void this.printSettings.getBillingReadOnly().then((readOnly) => {
+        this.billingReadOnly = readOnly;
+        if (readOnly) this.billingTab = 'consultation';
+      }).catch(() => this.billingReadOnly = false);
+    }
     this.startNewInvoice();
     this.restoreQuotationDraft();
     this.focusRncField();
@@ -1127,6 +1136,29 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
     this.closeProductSuggestions();
   }
 
+  private pendingQuotationCodes: string[] | null = null;
+  private pendingQuotationRnc = '';
+
+  /** Termina de enlazar la cotización restaurada cuando ya cargaron clientes, productos y catálogo RNC. */
+  private resolveQuotationDraftLinks(): void {
+    const codes = this.pendingQuotationCodes;
+    if (!codes) return;
+    this.pendingQuotationCodes = null;
+    this.invoiceLines = this.invoiceLines.map((line, index) => {
+      if (line.productId) return line;
+      const code = (codes[index] ?? '').toLowerCase();
+      const product = code ? this.products.find((item) => item.code.trim().toLowerCase() === code) : undefined;
+      return product ? { ...line, productId: product.id } : line;
+    });
+    const rnc = this.pendingQuotationRnc;
+    this.pendingQuotationRnc = '';
+    if (rnc && this.invoiceForm.rnc.trim() === rnc) {
+      const client = this.findClientByRnc(rnc);
+      if (client) { this.invoiceForm.customerId = client.id; this.isRncInvalid = false; this.applyNcfTypeByRnc(client); }
+      else if (this.findRncRecord(rnc)) { this.isRncInvalid = false; this.applyNcfTypeByRnc(null); }
+    }
+  }
+
   private restoreQuotationDraft(): void {
     const rawDraft = sessionStorage.getItem('saltor.quotationInvoiceDraft');
     if (!rawDraft) return;
@@ -1137,7 +1169,9 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
         lines: { code: string; description: string; quantity: number; price: number; itbis: number; discountPercent?: number; discountAmount?: number; originalPrice?: number | null }[];
       };
       if (this.saleOrder) this.quotationNumber = quotation.number;
-      const client = this.clients.find((item) => item.documentNumber.trim() === quotation.rnc.trim());
+      const client = quotation.rnc?.trim() ? this.findClientByRnc(quotation.rnc) : undefined;
+      this.pendingQuotationCodes = quotation.lines.map((line) => String(line.code ?? '').trim());
+      this.pendingQuotationRnc = String(quotation.rnc ?? '').trim();
       this.invoiceForm = {
         ...this.invoiceForm,
         customerId: client?.id ?? null,
@@ -1506,16 +1540,21 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
       customerName = this.invoiceForm.customerName;
     }
 
-    if (rnc && this.isRncInvalid) {
-      this.invoiceMessage = 'RNC invalido. Registra el RNC en Clientes o en el catalogo RNC antes de guardar.';
-      this.focusRncField();
-      return;
-    }
+    // El RNC se vuelve a validar abajo (Clientes, catálogo RNC o consulta en línea), aunque antes se marcara inválido.
 
     let matchedClient: ClientRecord | undefined;
     if (rnc) {
       matchedClient = this.findClientByRnc(rnc);
-      const rncRecord = this.findRncRecord(rnc);
+      let rncRecord = this.findRncRecord(rnc);
+      if (!matchedClient && !rncRecord && [9, 11].includes(rnc.replace(/\D/g, '').length)) {
+        // RNC que no está en Clientes ni en el catálogo local (p. ej. consultado en la cotización): se consulta en línea.
+        try {
+          const result = await this.rncService.lookup(rnc);
+          rncRecord = { id: 0, rnc: result.rnc, legalName: result.legalName, tradeName: result.tradeName, category: result.category, address: result.address, phone: result.phone, email: result.email, dgiiStatus: result.dgiiStatus, syncStatus: 'Sincronizado', lastCheck: new Date().toISOString() };
+          this.data.rncRecords = [rncRecord, ...this.data.rncRecords.filter((item) => item.rnc !== rncRecord!.rnc)];
+          this.isRncInvalid = false;
+        } catch { /* sigue la validación normal */ }
+      }
       if (!matchedClient && !rncRecord) {
         this.isRncInvalid = true;
         this.invoiceMessage = 'RNC invalido. Registra el RNC en Clientes o en el catalogo RNC antes de guardar.';
@@ -1650,6 +1689,16 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
       return;
     }
 
+    // Una línea sin producto del catálogo no se guarda en el detalle; si se dejara pasar,
+    // el total del documento quedaría mayor que la suma de sus líneas. Se bloquea el guardado.
+    const linesWithoutProduct = this.invoiceLines.filter((line) => !line.productId && Number(line.quantity) > 0);
+    if (linesWithoutProduct.length) {
+      const names = linesWithoutProduct.map((line) => line.description || 'sin descripción').join(', ');
+      this.invoiceMessage = `No se puede guardar: ${linesWithoutProduct.length === 1 ? 'el producto' : 'los productos'} "${names}" no ${linesWithoutProduct.length === 1 ? 'está registrado' : 'están registrados'} en el catálogo. Quítalo y agrégalo de nuevo buscándolo por código o descripción.`;
+      this.isPaymentConfirmationVisible = false;
+      return;
+    }
+
     this.isPaymentConfirmationVisible = false;
 
     if (!this.saleOrder && !this.invoiceForm.ncf && !isCashierSale && !isProformaInvoice) {
@@ -1673,6 +1722,7 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
 
     this.isSavingInvoice = true;
     try {
+      const savedLines = this.invoiceLines.filter((line) => line.productId && line.quantity > 0);
       const invoiceData = {
         quotationNumber: this.saleOrder ? this.quotationNumber : undefined,
         // Factura de una orden escaneada: los precios ya se validaron en la orden.
@@ -1690,12 +1740,11 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
         paymentMethod: this.invoiceForm.paymentMethod,
         paymentMethodCode: this.paymentMethodCode,
         notes: this.invoiceForm.notes,
-        subtotal: this.invoiceSubtotal,
-        taxTotal: this.invoiceTaxTotal,
-        grandTotal: this.invoiceGrandTotal,
-        lines: this.invoiceLines
-          .filter((line) => line.productId && line.quantity > 0)
-          .map((line) => ({ ...line, productCode: this.getInvoiceProductCode(line.productId) }))
+        // Totales calculados con las mismas líneas que se guardan en el detalle.
+        subtotal: savedLines.reduce((sum, line) => sum + (line.lineTotal - line.taxAmount), 0),
+        taxTotal: savedLines.reduce((sum, line) => sum + line.taxAmount, 0),
+        grandTotal: savedLines.reduce((sum, line) => sum + line.lineTotal, 0),
+        lines: savedLines.map((line) => ({ ...line, productCode: this.getInvoiceProductCode(line.productId) }))
       };
       const savedInvoice = this.saleOrder
         ? this.editingExistingInvoiceId
@@ -1767,6 +1816,7 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
   }
 
   async editSavedInvoice(invoiceId: number): Promise<void> {
+    if (this.billingReadOnly && !this.saleOrder) { this.invoiceMessage = 'En esta empresa Facturación es solo de consulta: las facturas no se pueden editar aquí.'; return; }
     try {
       const invoice = this.saleOrder
         ? await this.salesOrdersService.getOrderForEditing(invoiceId)
@@ -1804,6 +1854,7 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
 
   /** Pestañas Nueva / Consulta: si se estaba consultando una orden, se libera el formulario. */
   selectBillingTab(tab: 'create' | 'consultation'): void {
+    if (tab === 'create' && this.billingReadOnly && !this.saleOrder) return;
     if (this.isViewingOrder) { this.closeOrderView(tab === 'consultation'); return; }
     this.billingTab = tab;
   }
@@ -2252,7 +2303,9 @@ export class InvoiceNewPageComponent implements OnInit, OnChanges {
   }
 
   private findRncRecord(rnc: string): RncRecord | undefined {
-    return this.data.rncRecords.find((record) => record.rnc.trim().toLowerCase() === rnc.trim().toLowerCase());
+    const value = rnc.trim().toLowerCase();
+    const digits = value.replace(/\D/g, '');
+    return this.data.rncRecords.find((record) => record.rnc.trim().toLowerCase() === value || (digits.length >= 9 && record.rnc.replace(/\D/g, '') === digits));
   }
 
   private receiptDocumentType(value: string): string {

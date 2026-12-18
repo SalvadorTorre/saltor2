@@ -231,6 +231,12 @@
         <p class="field-help">Para toda la empresa. Activa: Inicio muestra ventas, alertas, productos e inventario. Inactiva: Inicio muestra solo una pantalla de bienvenida con accesos rápidos, sin datos.</p>
 
         <label class="field checkbox-field field--full">
+          <input type="checkbox" name="billingReadOnly" [(ngModel)]="preferences.billingReadOnly" />
+          <span>Facturación solo de consulta</span>
+        </label>
+        <p class="field-help">Para toda la empresa. Activa: en Facturación no se pueden crear ni editar facturas, solo consultarlas; las facturas se crean desde Caja → Facturar órdenes.</p>
+
+        <label class="field checkbox-field field--full">
           <input type="checkbox" name="quoteDiscount" [(ngModel)]="preferences.quoteDiscount" />
           <span>Cotización con descuento por línea (Desc. %)</span>
         </label>
