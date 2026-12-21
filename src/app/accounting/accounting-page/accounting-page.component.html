@@ -992,6 +992,7 @@
             <label>Mes<select [(ngModel)]="purchaseReportMonth" name="purchaseReportMonth"><option *ngFor="let month of purchaseMonths; let index = index" [ngValue]="index + 1">{{ month }}</option></select></label>
             <label>Año<input type="number" min="2000" [(ngModel)]="purchaseReportYear" name="purchaseReportYear" /></label>
             <button type="button" class="purchase606__export" (click)="exportPurchase606Csv()">⇩&nbsp; Exportar CSV (606)</button>
+            <button type="button" class="purchase606__export purchase606__export--pdf" (click)="exportPurchase606Pdf()">⇩&nbsp; Crear PDF (606)</button>
           </div>
           <div class="purchase606__report-metrics">
             <article class="purchase606__metric"><span class="purchase606__metric-icon purchase606__metric-icon--blue">▥</span><div><small>Total Facturado</small><strong>RD$ {{ purchaseReportAmountTotal | number:'1.2-2' }}</strong></div></article>

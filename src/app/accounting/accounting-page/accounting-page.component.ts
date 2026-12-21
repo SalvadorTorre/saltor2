@@ -617,6 +617,81 @@ export class AccountingPageComponent implements OnInit {
     this.message = `Archivo 606-${period}.csv descargado (${rows.length} compra(s)).`;
   }
 
+  /** Reporte 606 del mes elegido en PDF (carta horizontal), con encabezado de la empresa y totales. */
+  async exportPurchase606Pdf(): Promise<void> {
+    const rows = this.purchaseReportRecords;
+    const monthName = this.purchaseMonths[this.purchaseReportMonth - 1] ?? String(this.purchaseReportMonth);
+    const period = `${this.purchaseReportYear}${String(this.purchaseReportMonth).padStart(2, '0')}`;
+    if (!rows.length) { this.message = `No hay compras registradas en ${monthName} ${this.purchaseReportYear} para el PDF.`; return; }
+    const { jsPDF } = await import('jspdf');
+    const pdf = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'landscape' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const left = 10;
+    const num = (value: number) => (Number(value) || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const date = (value: string) => value ? value.slice(0, 10).split('-').reverse().join('/') : '';
+    // Columnas: título, ancho (mm) y alineación.
+    const cols: Array<{ title: string; width: number; align?: 'right' | 'center' }> = [
+      { title: '#', width: 9, align: 'center' }, { title: 'RNC/Cédula', width: 26 }, { title: 'Tipo ID', width: 16 },
+      { title: 'Suplidor', width: 58 }, { title: 'NCF', width: 30 }, { title: 'Fecha', width: 20, align: 'center' },
+      { title: 'Total', width: 27, align: 'right' }, { title: 'ITBIS', width: 24, align: 'right' },
+      { title: 'Retenido', width: 20, align: 'right' }, { title: 'Tipo pago', width: 29 }
+    ];
+    const tableW = cols.reduce((sum, col) => sum + col.width, 0);
+    const rowH = 6.5;
+    let y = 0;
+    let page = 1;
+    const cellText = (text: string, x: number, width: number, align?: 'right' | 'center') => {
+      const clipped = pdf.splitTextToSize(text, width - 2.5)[0] ?? '';
+      if (align === 'right') pdf.text(clipped, x + width - 1.3, y + 4.4, { align: 'right' });
+      else if (align === 'center') pdf.text(clipped, x + width / 2, y + 4.4, { align: 'center' });
+      else pdf.text(clipped, x + 1.3, y + 4.4);
+    };
+    const drawRow = (values: string[], fill?: [number, number, number], bold = false, color: [number, number, number] = [17, 24, 39]) => {
+      if (fill) { pdf.setFillColor(...fill); pdf.rect(left, y, tableW, rowH, 'F'); }
+      pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(8.5); pdf.setTextColor(...color);
+      let x = left;
+      cols.forEach((col, index) => { cellText(values[index] ?? '', x, col.width, col.align); x += col.width; });
+      pdf.setDrawColor(226, 232, 240); pdf.line(left, y + rowH, left + tableW, y + rowH);
+      y += rowH;
+    };
+    const drawPageHeader = () => {
+      y = 12;
+      pdf.setTextColor(17, 24, 39); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(14);
+      pdf.text(this.loggedCompanyName || 'SALTOR SYSTEM', left, y);
+      pdf.setFontSize(12); pdf.text('Reporte 606 - Compras de Bienes y Servicios', pageW - left, y, { align: 'right' });
+      y += 6;
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(71, 85, 105);
+      pdf.text(`Período: ${monthName} ${this.purchaseReportYear} (${period})`, left, y);
+      pdf.text(`Generado: ${new Date().toLocaleString('es-DO')}`, pageW - left, y, { align: 'right' });
+      y += 5;
+      drawRow(cols.map((col) => col.title), [30, 64, 175], true, [255, 255, 255]);
+    };
+    const drawFooter = () => {
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(100, 116, 139);
+      pdf.text(`Página ${page}`, pageW - left, pageH - 7, { align: 'right' });
+      pdf.text('Declaración Informativa DGII - Formato 606', left, pageH - 7);
+    };
+
+    drawPageHeader();
+    rows.forEach((record, index) => {
+      if (y + rowH > pageH - 26) { drawFooter(); pdf.addPage('letter', 'landscape'); page++; drawPageHeader(); }
+      drawRow([String(index + 1), record.rnc, record.documentType, record.supplier, record.ncf, date(record.invoiceDate),
+        num(record.invoiceAmount), num(record.itbisAmount), num(0), record.paymentType || ''], index % 2 ? [248, 250, 252] : undefined);
+    });
+    if (y + rowH * 3 > pageH - 14) { drawFooter(); pdf.addPage('letter', 'landscape'); page++; drawPageHeader(); }
+    drawRow(['', 'TOTALES', '', `${rows.length} factura(s)`, '', '', num(this.purchaseReportAmountTotal), num(this.purchaseReportItbisTotal), num(0), ''], [239, 246, 255], true);
+    y += 4;
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(17, 24, 39);
+    pdf.text(`Subtotal (sin ITBIS): RD$ ${num(this.purchaseReportAmountTotal - this.purchaseReportItbisTotal)}`, left, y + 4);
+    pdf.text(`Total ITBIS: RD$ ${num(this.purchaseReportItbisTotal)}`, left + 85, y + 4);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text(`Total facturado: RD$ ${num(this.purchaseReportAmountTotal)}`, left + 160, y + 4);
+    drawFooter();
+    pdf.save(`606-${period}.pdf`);
+    this.message = `Archivo 606-${period}.pdf descargado (${rows.length} compra(s)).`;
+  }
+
   private downloadSpreadsheet(sheet: string, head: string[], body: Array<Array<string | number>>, fileName: string): void {
     const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const cell = (value: string | number) => typeof value === 'number'

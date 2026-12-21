@@ -448,3 +448,7 @@
 .delivery-convert__accept:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 700px) { .delivery-convert__result { grid-template-columns: 1fr; } }
 .proforma-period-modal__rule--number { background: #eff6ff !important; border-color: #bfdbfe !important; color: #1e40af !important; }
+
+/* Botón PDF del Reporte 606 */
+.purchase606__export--pdf { background: #dc2626; }
+.purchase606__export--pdf:hover { background: #b91c1c; }
