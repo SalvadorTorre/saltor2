@@ -94,7 +94,7 @@
             Filtrar</button
           ><button type="button" (click)="clear()" [disabled]="isLoadingRep607">
             Limpiar</button
-          ><button class="green" type="button" (click)="exportRep607Excel()" [disabled]="isLoadingRep607 || !rep607Invoices.length">Exportar XLS</button>
+          ><button class="green" type="button" (click)="exportRep607Excel()" [disabled]="isLoadingRep607 || !rep607Invoices.length">Exportar XLS</button><button class="red" type="button" (click)="exportRep607Pdf()" [disabled]="isLoadingRep607 || !rep607Invoices.length">Crear PDF</button>
         </div>
       </section>
       <p *ngIf="rep607Error || actionMessage" class="message">

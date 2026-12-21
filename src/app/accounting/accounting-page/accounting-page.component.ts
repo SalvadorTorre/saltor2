@@ -598,6 +598,80 @@ export class AccountingPageComponent implements OnInit {
     this.downloadSpreadsheet('Rep 607', head, body, `rep-607-${this.filters.from || 'inicio'}-${this.filters.to || 'hoy'}.xls`);
   }
 
+  /** Rep. 607 en PDF (carta horizontal): los registros que se están mostrando, con totales. */
+  async exportRep607Pdf(): Promise<void> {
+    const rows = this.rep607Invoices;
+    if (!rows.length) { this.actionMessage = 'No hay registros para el PDF. Pulsa Filtrar primero.'; return; }
+    const { jsPDF } = await import('jspdf');
+    const pdf = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'landscape' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const left = 10;
+    const num = (value: number) => (Number(value) || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const date = (value: string) => { const d = value ? new Date(value) : null; return d && !isNaN(d.getTime()) ? d.toLocaleDateString('es-DO') : ''; };
+    const cols: Array<{ title: string; width: number; align?: 'right' | 'center' }> = [
+      { title: 'Factura', width: 24 }, { title: 'Fecha', width: 19, align: 'center' }, { title: 'Tipo', width: 13, align: 'center' },
+      { title: 'e-NCF', width: 29 }, { title: 'Cliente', width: 54 }, { title: 'Forma de pago', width: 27 },
+      { title: 'Sin ITBIS', width: 24, align: 'right' }, { title: 'ITBIS', width: 21, align: 'right' },
+      { title: 'Monto', width: 24, align: 'right' }, { title: 'Estado DGII', width: 24 }
+    ];
+    const tableW = cols.reduce((sum, col) => sum + col.width, 0);
+    const rowH = 6.5;
+    let y = 0;
+    let page = 1;
+    const cellText = (text: string, x: number, width: number, align?: 'right' | 'center') => {
+      const clipped = pdf.splitTextToSize(text ?? '', width - 2.5)[0] ?? '';
+      if (align === 'right') pdf.text(clipped, x + width - 1.3, y + 4.4, { align: 'right' });
+      else if (align === 'center') pdf.text(clipped, x + width / 2, y + 4.4, { align: 'center' });
+      else pdf.text(clipped, x + 1.3, y + 4.4);
+    };
+    const drawRow = (values: string[], fill?: [number, number, number], bold = false, color: [number, number, number] = [17, 24, 39]) => {
+      if (fill) { pdf.setFillColor(...fill); pdf.rect(left, y, tableW, rowH, 'F'); }
+      pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(8.5); pdf.setTextColor(...color);
+      let x = left;
+      cols.forEach((col, index) => { cellText(values[index] ?? '', x, col.width, col.align); x += col.width; });
+      pdf.setDrawColor(226, 232, 240); pdf.line(left, y + rowH, left + tableW, y + rowH);
+      y += rowH;
+    };
+    const drawPageHeader = () => {
+      y = 12;
+      pdf.setTextColor(17, 24, 39); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(14);
+      pdf.text(this.loggedCompanyName || 'SALTOR SYSTEM', left, y);
+      pdf.setFontSize(12); pdf.text('Reporte 607 - Ventas de Bienes y Servicios', pageW - left, y, { align: 'right' });
+      y += 6;
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(71, 85, 105);
+      pdf.text(`Período: ${this.rep607Period}`, left, y);
+      pdf.text(`Generado: ${new Date().toLocaleString('es-DO')}`, pageW - left, y, { align: 'right' });
+      y += 5;
+      drawRow(cols.map((col) => col.title), [30, 64, 175], true, [255, 255, 255]);
+    };
+    const drawFooter = () => {
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(100, 116, 139);
+      pdf.text(`Página ${page}`, pageW - left, pageH - 7, { align: 'right' });
+      pdf.text('Declaración Informativa DGII - Formato 607', left, pageH - 7);
+    };
+    const newPage = () => { drawFooter(); pdf.addPage('letter', 'landscape'); page++; drawPageHeader(); };
+
+    drawPageHeader();
+    rows.forEach((invoice, index) => {
+      if (y + rowH > pageH - 26) newPage();
+      const itbis = invoice.itbis || 0;
+      drawRow([invoice.number, date(invoice.date), invoice.type, invoice.encf, invoice.customer, invoice.paymentMethod,
+        num(invoice.total - itbis), num(itbis), num(invoice.total), invoice.status], index % 2 ? [248, 250, 252] : undefined);
+    });
+    if (y + rowH * 2 + 26 > pageH - 14) newPage();
+    drawRow(['TOTAL', '', '', '', `${rows.length} registro(s)`, '', num(this.rep607NetTotal), num(this.rep607Itbis), num(this.rep607GrandTotal), ''], [239, 246, 255], true);
+    drawRow(['Total aceptado', '', '', '', '', '', num(this.rep607AcceptedTotal - this.rep607ItbisAccepted), num(this.rep607ItbisAccepted), num(this.rep607AcceptedTotal), ''], [236, 253, 245], true);
+    y += 5;
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(17, 24, 39);
+    pdf.text(`Aceptadas: ${this.rep607Accepted}   ·   Rechazadas/Error: ${this.rep607RejectedOrError}   ·   Condicionales: ${this.rep607Conditional}`, left, y + 4);
+    pdf.text(`Total E31 aceptado: RD$ ${num(this.rep607E31Total)}   ·   Total E32 aceptado: RD$ ${num(this.rep607E32Total)}`, left, y + 10);
+    drawFooter();
+    const fileName = `rep-607-${this.filters.from || 'inicio'}-${this.filters.to || 'hoy'}.pdf`;
+    pdf.save(fileName);
+    this.actionMessage = `Archivo ${fileName} descargado (${rows.length} registro(s)).`;
+  }
+
   /** Reporte 606 del mes elegido: archivo CSV (se abre en Excel) con totales. */
   exportPurchase606Csv(): void {
     const rows = this.purchaseReportRecords;
