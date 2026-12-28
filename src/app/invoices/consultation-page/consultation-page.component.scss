@@ -170,3 +170,32 @@
 .doc-annulled, .doc-annulled > * { color: #b91c1c !important; }
 .doc-annulled { background: #fef2f2 !important; box-shadow: inset 4px 0 0 #dc2626; }
 .doc-annulled__tag { display: block; margin-top: 2px; font-size: 10px; font-weight: 800; letter-spacing: .06em; color: #dc2626; }
+
+/* ===== Tabla más compacta: la columna Opciones se ve sin desplazarse a la derecha ===== */
+.dashboard-content { padding: 24px 20px 32px; }
+.invoice-consultation-table { min-width: 1100px; }
+.invoice-consultation-table__row {
+  gap: 10px;
+  grid-template-columns: 88px 100px minmax(140px, 1fr) 118px 150px 108px 105px 196px;
+  min-height: 58px;
+  padding: 10px 14px;
+}
+.invoice-consultation-table__row--head { font-size: 0.8rem; min-height: 46px; }
+.invoice-consultation-table__row--data { font-size: 0.95rem; }
+.invoice-consultation-table__row--data > :nth-child(6) { white-space: nowrap; }
+.invoice-ncf-type { font-size: 0.8em; min-height: 28px; padding: 4px 9px; white-space: normal; text-align: center; }
+.invoice-consultation-actions { flex-wrap: nowrap; gap: 6px; }
+.invoice-consultation-view { height: 34px; width: 34px; }
+.invoice-consultation-view img { height: 17px; width: 17px; }
+.invoice-consultation-view--delivery svg { width: 18px; height: 18px; }
+
+/* Si la pantalla es aún más estrecha, Opciones queda fija a la derecha mientras se desplaza la tabla. */
+.invoice-consultation-table__row > :last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: inherit;
+}
+.invoice-consultation-table__row--head > :last-child { background: #eff6ff; }
+.invoice-consultation-table__row--data { background: #fff; }
+.invoice-consultation-table__row--data.doc-annulled { background: #fef2f2 !important; }

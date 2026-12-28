@@ -35,6 +35,14 @@ const currentMonthRange = (): { from: string; to: string } => {
   return { from: format(new Date(today.getFullYear(), today.getMonth(), 1)), to: format(new Date(today.getFullYear(), today.getMonth() + 1, 0)) };
 };
 
+/** Una fila del Reporte 606: factura de compra o gasto menor (E43). */
+interface Rep606Row {
+  source: 'Compra' | 'Gasto menor';
+  rnc: string; documentType: string; supplier: string; ncf: string; document: string;
+  invoiceDate: string; paymentDate: string; goodsType: string;
+  net: number; itbis: number; total: number; paymentType: string;
+}
+
 @Component({ selector: 'app-accounting-page', standalone: true, imports: [CommonModule, FormsModule], templateUrl: './accounting-page.component.html', styleUrls: ['./accounting-page.component.scss'] })
 export class AccountingPageComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
@@ -347,6 +355,7 @@ export class AccountingPageComponent implements OnInit {
   purchaseReportYear = new Date().getFullYear();
   readonly purchaseMonths = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
   purchaseRecords: Purchase606Record[] = [];
+  purchaseCompanyRnc = '';
   isLoadingPurchases = false;
   isSavingPurchase = false;
   purchasesError = '';
@@ -357,10 +366,11 @@ export class AccountingPageComponent implements OnInit {
   purchase = {
     period: new Date().toISOString().slice(0, 7), supplier: '', rnc: '', document: '', ncf: '', sequence: '', invoiceDate: new Date().toISOString().slice(0, 10), registrationDate: new Date().toISOString().slice(0, 10),
     paymentDate: '', paymentType: '01 - Efectivo', goodsType: '02 - Bienes', invoiceAmount: 0, servicesAmount: 0, goodsAmount: 0,
-    itbis: 0, itbisWithheld: 0, itbisAdvanced: 0
+    itbis: 0, itbisWithheld: 0, itbisAdvanced: 0, itbisExempt: false
   };
   get purchaseTotal(): number { return this.round2(Number(this.purchase.invoiceAmount || 0)); }
-  get purchaseItbis(): number { return this.round2(this.purchaseTotal * 18 / 118); }
+  /** Factura exenta de ITBIS: el ITBIS es 0 y el subtotal es todo el monto facturado. */
+  get purchaseItbis(): number { return this.purchase.itbisExempt ? 0 : this.round2(this.purchaseTotal * 18 / 118); }
   get purchaseSubtotal(): number { return this.round2(this.purchaseTotal - this.purchaseItbis); }
   get purchaseSupplierSuggestions(): SupplierRecord[] {
     const rnc = this.purchase.rnc.trim().toLowerCase();
@@ -377,13 +387,39 @@ export class AccountingPageComponent implements OnInit {
   }
   get purchaseAmountTotal(): number { return this.purchaseRecords.reduce((sum, record) => sum + record.invoiceAmount, 0); }
   get purchaseItbisTotal(): number { return this.purchaseRecords.reduce((sum, record) => sum + record.itbisAmount, 0); }
-  get purchaseReportAmountTotal(): number { return this.purchaseReportRecords.reduce((sum, record) => sum + record.invoiceAmount, 0); }
-  get purchaseReportItbisTotal(): number { return this.purchaseReportRecords.reduce((sum, record) => sum + record.itbisAmount, 0); }
+  /** Filas del 606 del mes: facturas de compra + gastos menores E43 aceptados por la DGII. */
+  get purchaseReportRows(): Rep606Row[] {
+    const purchases: Rep606Row[] = this.purchaseReportRecords.map((record) => ({
+      source: 'Compra', rnc: record.rnc, documentType: record.documentType, supplier: record.supplier, ncf: record.ncf, document: record.document,
+      invoiceDate: record.invoiceDate, paymentDate: record.paymentDate || '', goodsType: record.goodsType || '',
+      net: this.purchaseNetAmount(record), itbis: this.round2(record.itbisAmount), total: this.round2(record.invoiceAmount), paymentType: record.paymentType || ''
+    }));
+    const minors: Rep606Row[] = this.purchaseReportMinorExpenses.filter((m) => this.isMinorExpenseReportable(m)).map((m) => ({
+      source: 'Gasto menor', rnc: this.purchaseCompanyRnc, documentType: 'RNC', supplier: `Gasto menor: ${m.supplier || m.concept || m.category}`.trim(),
+      ncf: m.eNcf || '', document: m.voucher || '', invoiceDate: m.date, paymentDate: m.date, goodsType: m.category || '',
+      net: this.round2((m.total || 0) - (m.itbisAmount || 0)), itbis: this.round2(m.itbisAmount || 0), total: this.round2(m.total || 0), paymentType: m.payment || ''
+    }));
+    return [...purchases, ...minors].sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate));
+  }
+  /** Gastos menores del mes elegido en el Reporte 606. */
+  get purchaseReportMinorExpenses(): MinorExpenseRecord[] {
+    const month = String(this.purchaseReportMonth).padStart(2, '0');
+    return this.minorExpenses.filter((m) => (m.date || '').startsWith(`${this.purchaseReportYear}-${month}`));
+  }
+  /** Solo un E43 aceptado por la DGII es un comprobante válido para el 606. */
+  isMinorExpenseReportable(m: MinorExpenseRecord): boolean { return !!m.eNcf && (m.status === 'Aceptado' || m.status === 'Aceptado condicional'); }
+  get purchaseReportMinorCount(): number { return this.purchaseReportRows.filter((row) => row.source === 'Gasto menor').length; }
+  get purchaseReportMinorExcluded(): number { return this.purchaseReportMinorExpenses.filter((m) => !this.isMinorExpenseReportable(m)).length; }
+  get purchaseReportAmountTotal(): number { return this.round2(this.purchaseReportRows.reduce((sum, row) => sum + row.total, 0)); }
+  get purchaseReportItbisTotal(): number { return this.round2(this.purchaseReportRows.reduce((sum, row) => sum + row.itbis, 0)); }
+  /** 606 DGII: "Monto Facturado" va SIN ITBIS. */
+  purchaseNetAmount(record: Purchase606Record): number { return this.round2(record.invoiceAmount - record.itbisAmount); }
+  get purchaseReportNetTotal(): number { return this.round2(this.purchaseReportRows.reduce((sum, row) => sum + row.net, 0)); }
   clearPurchase(): void {
     this.purchase = {
       period: new Date().toISOString().slice(0, 7), supplier: '', rnc: '', document: '', ncf: '', sequence: '', invoiceDate: new Date().toISOString().slice(0, 10), registrationDate: new Date().toISOString().slice(0, 10),
       paymentDate: '', paymentType: '01 - Efectivo', goodsType: '02 - Bienes', invoiceAmount: 0, servicesAmount: 0, goodsAmount: 0,
-      itbis: 0, itbisWithheld: 0, itbisAdvanced: 0
+      itbis: 0, itbisWithheld: 0, itbisAdvanced: 0, itbisExempt: false
     };
     this.showPurchaseSupplierForm = false;
     this.message = '';
@@ -398,6 +434,12 @@ export class AccountingPageComponent implements OnInit {
     this.purchasesError = '';
     try {
       this.purchaseRecords = await this.purchases606Service.list();
+      // El 606 también lleva los gastos menores (E43) y se reportan con el RNC de la propia empresa.
+      try { this.minorExpenses = await this.minorExpensesService.list(); } catch { /* sin gastos menores */ }
+      try {
+        const user = await this.auth.restoreSession();
+        if (user?.companyId) this.purchaseCompanyRnc = await this.purchases606Service.getCompanyRnc(user.companyId);
+      } catch { /* RNC no disponible */ }
     } catch (error) {
       this.purchaseRecords = [];
       this.purchasesError = error instanceof Error ? error.message : 'No se pudieron cargar las facturas de compra.';
@@ -674,13 +716,13 @@ export class AccountingPageComponent implements OnInit {
 
   /** Reporte 606 del mes elegido: archivo CSV (se abre en Excel) con totales. */
   exportPurchase606Csv(): void {
-    const rows = this.purchaseReportRecords;
+    const rows = this.purchaseReportRows;
     const period = `${this.purchaseReportYear}${String(this.purchaseReportMonth).padStart(2, '0')}`;
-    if (!rows.length) { this.message = `No hay compras registradas en ${period} para exportar.`; return; }
-    const head = ['#', 'RNC/Cédula', 'Tipo ID', 'Suplidor', 'NCF', 'Factura', 'Fecha comprobante', 'Fecha pago', 'Tipo bienes/servicios', 'Monto facturado', 'ITBIS facturado', 'ITBIS retenido', 'Forma de pago'];
-    const body: Array<Array<string | number>> = rows.map((record, index) => [index + 1, record.rnc, record.documentType, record.supplier, record.ncf, record.document,
-      record.invoiceDate, record.paymentDate || '', record.goodsType || '', this.round2(record.invoiceAmount), this.round2(record.itbisAmount), 0, record.paymentType || '']);
-    body.push(['', 'TOTALES', '', '', '', '', '', '', '', this.round2(this.purchaseReportAmountTotal), this.round2(this.purchaseReportItbisTotal), 0, '']);
+    if (!rows.length) { this.message = `No hay compras ni gastos menores en ${period} para exportar.`; return; }
+    const head = ['#', 'Origen', 'RNC/Cédula', 'Tipo ID', 'Suplidor', 'NCF', 'Factura', 'Fecha comprobante', 'Fecha pago', 'Tipo bienes/servicios', 'Monto facturado (sin ITBIS)', 'ITBIS facturado', 'ITBIS retenido', 'Forma de pago', 'Total con ITBIS'];
+    const body: Array<Array<string | number>> = rows.map((row, index) => [index + 1, row.source, row.rnc, row.documentType, row.supplier, row.ncf, row.document,
+      row.invoiceDate, row.paymentDate, row.goodsType, row.net, row.itbis, 0, row.paymentType, row.total]);
+    body.push(['', 'TOTALES', '', '', '', '', '', '', '', '', this.purchaseReportNetTotal, this.round2(this.purchaseReportItbisTotal), 0, '', this.round2(this.purchaseReportAmountTotal)]);
     const cell = (value: string | number) => {
       const text = typeof value === 'number' ? value.toFixed(2) : String(value ?? '');
       return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -688,15 +730,15 @@ export class AccountingPageComponent implements OnInit {
     // Separador ";" y BOM UTF-8: Excel en español lo abre en columnas y con acentos correctos.
     const csv = '\uFEFF' + [head, ...body].map((row) => row.map(cell).join(';')).join('\r\n');
     this.downloadBlob(csv, 'text/csv;charset=utf-8;', `606-${period}.csv`);
-    this.message = `Archivo 606-${period}.csv descargado (${rows.length} compra(s)).`;
+    this.message = `Archivo 606-${period}.csv descargado (${rows.length} registro(s), ${this.purchaseReportMinorCount} gasto(s) menor(es)).`;
   }
 
   /** Reporte 606 del mes elegido en PDF (carta horizontal), con encabezado de la empresa y totales. */
   async exportPurchase606Pdf(): Promise<void> {
-    const rows = this.purchaseReportRecords;
+    const rows = this.purchaseReportRows;
     const monthName = this.purchaseMonths[this.purchaseReportMonth - 1] ?? String(this.purchaseReportMonth);
     const period = `${this.purchaseReportYear}${String(this.purchaseReportMonth).padStart(2, '0')}`;
-    if (!rows.length) { this.message = `No hay compras registradas en ${monthName} ${this.purchaseReportYear} para el PDF.`; return; }
+    if (!rows.length) { this.message = `No hay compras ni gastos menores en ${monthName} ${this.purchaseReportYear} para el PDF.`; return; }
     const { jsPDF } = await import('jspdf');
     const pdf = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'landscape' });
     const pageW = pdf.internal.pageSize.getWidth();
@@ -708,7 +750,7 @@ export class AccountingPageComponent implements OnInit {
     const cols: Array<{ title: string; width: number; align?: 'right' | 'center' }> = [
       { title: '#', width: 9, align: 'center' }, { title: 'RNC/Cédula', width: 26 }, { title: 'Tipo ID', width: 16 },
       { title: 'Suplidor', width: 58 }, { title: 'NCF', width: 30 }, { title: 'Fecha', width: 20, align: 'center' },
-      { title: 'Total', width: 27, align: 'right' }, { title: 'ITBIS', width: 24, align: 'right' },
+      { title: 'Monto s/ITBIS', width: 27, align: 'right' }, { title: 'ITBIS', width: 24, align: 'right' },
       { title: 'Retenido', width: 20, align: 'right' }, { title: 'Tipo pago', width: 29 }
     ];
     const tableW = cols.reduce((sum, col) => sum + col.width, 0);
@@ -748,22 +790,22 @@ export class AccountingPageComponent implements OnInit {
     };
 
     drawPageHeader();
-    rows.forEach((record, index) => {
+    rows.forEach((row, index) => {
       if (y + rowH > pageH - 26) { drawFooter(); pdf.addPage('letter', 'landscape'); page++; drawPageHeader(); }
-      drawRow([String(index + 1), record.rnc, record.documentType, record.supplier, record.ncf, date(record.invoiceDate),
-        num(record.invoiceAmount), num(record.itbisAmount), num(0), record.paymentType || ''], index % 2 ? [248, 250, 252] : undefined);
+      drawRow([String(index + 1), row.rnc, row.documentType, row.supplier, row.ncf, date(row.invoiceDate),
+        num(row.net), num(row.itbis), num(0), row.paymentType], row.source === 'Gasto menor' ? [255, 247, 237] : index % 2 ? [248, 250, 252] : undefined);
     });
     if (y + rowH * 3 > pageH - 14) { drawFooter(); pdf.addPage('letter', 'landscape'); page++; drawPageHeader(); }
-    drawRow(['', 'TOTALES', '', `${rows.length} factura(s)`, '', '', num(this.purchaseReportAmountTotal), num(this.purchaseReportItbisTotal), num(0), ''], [239, 246, 255], true);
+    drawRow(['', 'TOTALES', '', `${rows.length} registro(s), ${this.purchaseReportMinorCount} gasto(s) menor(es)`, '', '', num(this.purchaseReportNetTotal), num(this.purchaseReportItbisTotal), num(0), ''], [239, 246, 255], true);
     y += 4;
     pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(17, 24, 39);
-    pdf.text(`Subtotal (sin ITBIS): RD$ ${num(this.purchaseReportAmountTotal - this.purchaseReportItbisTotal)}`, left, y + 4);
-    pdf.text(`Total ITBIS: RD$ ${num(this.purchaseReportItbisTotal)}`, left + 85, y + 4);
+    pdf.text(`Monto facturado (sin ITBIS): RD$ ${num(this.purchaseReportNetTotal)}`, left, y + 4);
+    pdf.text(`Total ITBIS: RD$ ${num(this.purchaseReportItbisTotal)}`, left + 95, y + 4);
     pdf.setFont('helvetica', 'bold');
-    pdf.text(`Total facturado: RD$ ${num(this.purchaseReportAmountTotal)}`, left + 160, y + 4);
+    pdf.text(`Total con ITBIS: RD$ ${num(this.purchaseReportAmountTotal)}`, left + 165, y + 4);
     drawFooter();
     pdf.save(`606-${period}.pdf`);
-    this.message = `Archivo 606-${period}.pdf descargado (${rows.length} compra(s)).`;
+    this.message = `Archivo 606-${period}.pdf descargado (${rows.length} registro(s), ${this.purchaseReportMinorCount} gasto(s) menor(es)).`;
   }
 
   private downloadSpreadsheet(sheet: string, head: string[], body: Array<Array<string | number>>, fileName: string): void {

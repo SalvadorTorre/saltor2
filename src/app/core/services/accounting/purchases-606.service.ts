@@ -37,6 +37,13 @@ export interface Purchase606SaveData {
 export class Purchases606Service {
   constructor(private readonly supabase: SupabaseService) {}
 
+  /** RNC de la empresa del usuario (los gastos menores E43 se reportan en el 606 con el RNC propio). */
+  async getCompanyRnc(companyId: number): Promise<string> {
+    const { data, error } = await this.supabase.client.from('empresas').select('rnc').eq('id', companyId).maybeSingle();
+    if (error) throw error;
+    return String((data as { rnc?: string | null } | null)?.rnc ?? '').trim();
+  }
+
   async list(): Promise<Purchase606Record[]> {
     const { data, error } = await this.supabase.client
       .from('compras_606')

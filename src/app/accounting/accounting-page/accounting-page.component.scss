@@ -455,3 +455,15 @@
 
 /* Botón PDF del Rep. 607 */
 .red { border-color:#dc2626!important; color:#fff!important; background:#dc2626!important; }
+
+/* Registro 606: factura exenta de ITBIS */
+.purchase606__amounts-head { align-items: center; display: flex; justify-content: space-between; gap: 12px; }
+.purchase606__section label.purchase606__exempt { align-items: center; background: #fff7ed; border: 1px solid #fdba74; border-radius: 10px; color: #9a3412; cursor: pointer; display: inline-flex; font-size: 16px; font-weight: 800; gap: 10px; padding: 8px 14px; }
+.purchase606__section label.purchase606__exempt input { accent-color: #ea580c; height: 20px; margin: 0; padding: 0; width: 20px; }
+
+/* Reporte 606: gastos menores (E43) junto con las compras */
+.purchase606__source { background: #eef2ff; border-radius: 999px; color: #3730a3; display: inline-block; font-size: 12px; font-weight: 800; padding: 3px 9px; white-space: nowrap; }
+.purchase606__source--minor { background: #ffedd5; color: #9a3412; }
+.purchase606__row-minor td { background: #fffaf3; }
+.purchase606__minor-count { color: #9a3412; display: block; font-size: 12px; font-style: normal; font-weight: 700; }
+.purchase606__minor-warning { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; color: #92400e; font-size: 14px; font-weight: 700; margin: 0 0 14px; padding: 10px 14px; }
